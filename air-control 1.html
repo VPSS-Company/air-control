@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air Control</title>
+<style>
+:root{--bg:#0b1020;--card:#151c36;--ink:#eaf0ff;--mute:#8d9bc7;--acc:#4fd1ff;--hot:#ffd24f}
+body.light{--bg:#f3f6ff;--card:#fff;--ink:#14204a;--mute:#5b6a99;--acc:#0a84c6;--hot:#e08a00}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;line-height:1.6;transition:background .3s,color .3s}
+main{max-width:860px;margin:0 auto;padding:48px 20px 160px}
+h1{font-size:clamp(2.2rem,8vw,4rem);line-height:1.1}
+h2{margin:64px 0 16px;font-size:1.6rem}
+p{color:var(--mute);max-width:60ch}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+button{background:var(--acc);color:#06111f;border:0;border-radius:12px;padding:16px 26px;font:700 1.05rem inherit;font-family:inherit;cursor:pointer}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.card{background:var(--card);border-radius:16px;padding:24px;cursor:pointer;border:2px solid transparent;transition:border-color .15s,transform .15s}
+.card .more{display:none;margin-top:10px;color:var(--mute)}
+.card.open .more{display:block}
+.card.open{border-color:var(--acc)}
+.hot{outline:3px solid var(--hot);outline-offset:3px;transform:scale(1.03)}
+.block{height:220px;border-radius:16px;margin:16px 0;background:linear-gradient(120deg,var(--card),var(--acc));opacity:.85;display:grid;place-items:center;font-size:1.3rem;font-weight:700;color:#06111f}
+#cur{position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;border:3px solid var(--hot);border-radius:50%;background:#ffd24f33;pointer-events:none;z-index:99;display:none;box-shadow:0 0 18px var(--hot)}
+#cur.tap{background:var(--hot);transform:scale(.7)}
+#cam{position:fixed;right:14px;bottom:14px;width:190px;border-radius:12px;transform:scaleX(-1);display:none;z-index:98;box-shadow:0 6px 24px #0008}
+#chip{position:fixed;left:14px;bottom:14px;background:#000c;color:#fff;padding:8px 14px;border-radius:99px;z-index:98;display:none;font-size:.95rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Air Control</h1>
+  <p>Browse this page without touching the mouse. Click Start with your mouse once, allow the camera, then use your hand.</p>
+  <div class="row"><button id="start">Start camera</button></div>
+  <p>☝️ Index finger up: move the ring &nbsp; 🤏 Pinch thumb and index: click &nbsp; ✌️ Two fingers: scroll (hand up = up) &nbsp; ✊ Fist: pause</p>
+
+  <h2>Try the buttons</h2>
+  <div class="row">
+    <button id="theme">Switch theme</button>
+    <button id="count">Clicks: 0</button>
+  </div>
+
+  <h2>Click a card to open it</h2>
+  <div class="grid">
+    <div class="card"><b>Project one</b><div class="more">Replace this with what you built and what it does.</div></div>
+    <div class="card"><b>Project two</b><div class="more">Add the tech you used and a live link.</div></div>
+    <div class="card"><b>Project three</b><div class="more">Perfect place for your best work.</div></div>
+  </div>
+
+  <h2>Now scroll with two fingers</h2>
+  <div class="block">Keep going…</div>
+  <div class="block">Almost there…</div>
+  <div class="block">One more…</div>
+  <div class="row"><button id="top">Back to top</button></div>
+</main>
+
+<div id="cur"></div>
+<video id="cam" playsinline muted></video>
+<div id="chip">Waiting</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+<script>
+const $ = s => document.querySelector(s);
+const video = $('#cam'), cur = $('#cur'), chip = $('#chip');
+let cx = innerWidth / 2, cy = innerHeight / 2, tx = cx, ty = cy, prevY = null, lastClick = 0, hot = null, mode = 'idle', clicks = 0;
+const clamp = v => Math.max(0, Math.min(1, v));
+const clickable = () => { const e = document.elementFromPoint(cx, cy); return e && e.closest('button,.card'); };
+
+const hands = new Hands({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+hands.setOptions({maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: .6, minTrackingConfidence: .5});
+hands.onResults(r => {
+  const l = r.multiHandLandmarks && r.multiHandLandmarks[0];
+  if (!l) { mode = 'no hand'; prevY = null; return; }
+  const d = (a, b) => Math.hypot(l[a].x - l[b].x, l[a].y - l[b].y), size = d(0, 9);
+  const up = [[8,6],[12,10],[16,14],[20,18]].map(([t, p]) => l[t].y < l[p].y);
+  if (d(4, 8) < .3 * size) {
+    mode = 'click'; prevY = null;
+    if (performance.now() - lastClick > 500) {
+      lastClick = performance.now();
+      const el = clickable(); if (el) el.click();
+      cur.classList.add('tap'); setTimeout(() => cur.classList.remove('tap'), 200);
+    }
+  } else if (up[0] && up[1] && !up[2] && !up[3]) {
+    mode = 'scroll';
+    if (prevY !== null) scrollBy(0, (l[8].y - prevY) * 2500);
+    prevY = l[8].y;
+  } else if (up[0] && !up[1]) {
+    mode = 'move'; prevY = null;
+    const m = .12;
+    const nx = (1 - clamp((l[8].x - m) / (1 - 2 * m))) * innerWidth;
+    const ny = clamp((l[8].y - m) / (1 - 2 * m)) * innerHeight;
+    if (Math.hypot(nx - tx, ny - ty) > 14) { tx = nx; ty = ny; }
+  } else { mode = 'paused'; prevY = null; }
+});
+
+function step() {
+  cx += (tx - cx) * .14; cy += (ty - cy) * .14;
+  cur.style.transform = `translate(${cx}px,${cy}px)`;
+  const el = clickable();
+  if (el !== hot) { if (hot) hot.classList.remove('hot'); hot = el; if (hot) hot.classList.add('hot'); }
+  chip.textContent = {move: '☝️ Moving', scroll: '✌️ Scrolling', click: '🤏 Click', paused: '✊ Paused', 'no hand': 'No hand seen', idle: 'Waiting'}[mode];
+}
+
+async function loop() {
+  if (video.readyState >= 2) await hands.send({image: video});
+  step();
+  requestAnimationFrame(loop);
+}
+
+$('#start').onclick = async () => {
+  try {
+    video.srcObject = await navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480}, audio: false});
+    await video.play();
+    for (const e of [video, cur, chip]) e.style.display = 'block';
+    $('#start').textContent = 'Camera on';
+    loop();
+  } catch (e) {
+    $('#start').textContent = 'Camera blocked. Allow access and use https or localhost';
+  }
+};
+$('#theme').onclick = () => document.body.classList.toggle('light');
+$('#count').onclick = () => { $('#count').textContent = `Clicks: ${++clicks}`; };
+$('#top').onclick = () => scrollTo({top: 0});
+document.querySelectorAll('.card').forEach(c => c.onclick = () => c.classList.toggle('open'));
+</script>
+</body>
+</html>
